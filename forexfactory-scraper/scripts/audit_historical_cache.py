@@ -111,9 +111,11 @@ def main() -> int:
     for index in df.index[mismatched_utc]:
         add_issue(issues, int(index) + 2, "LOCAL_UTC_INSTANT_MISMATCH")
 
-    local_dates = pd.to_datetime(local_text.replace("", pd.NA), utc=True, errors="coerce").dt.date.astype("string")
+    # Compare the date component in the displayed local timestamp, not its
+    # UTC-converted date (which can legitimately fall on the previous day).
+    local_date_text = local_text.str.slice(0, 10)
     date_text = date_values.dt.strftime("%Y-%m-%d").astype("string")
-    mismatched_dates = local_parsed.notna() & date_text.notna() & (local_dates != date_text)
+    mismatched_dates = local_text.ne("") & date_text.notna() & (local_date_text != date_text)
     for index in df.index[mismatched_dates]:
         add_issue(
             issues,
