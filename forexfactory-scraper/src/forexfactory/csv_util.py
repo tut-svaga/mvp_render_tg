@@ -87,14 +87,27 @@ def normalize_calendar_frame(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame(columns=CSV_COLUMNS)
 
+    # For rows with no verified clock time, use date + source time label in
+    # the identity. Otherwise every date-only recurrence of the same report
+    # would collide on an empty DateTime value.
+    fallback_identity = (
+        df["date"].astype(str).str.strip()
+        + "|"
+        + df["time"].astype(str).str.strip()
+        + "|"
+        + df["source_time"].astype(str).str.strip()
+        + "|"
+        + df["source_datetime_raw"].astype(str).str.strip()
+    )
+    df["_event_time_key"] = df["DateTime"].where(df["DateTime"].ne(""), fallback_identity)
     df["_has_detail"] = df["Detail"].ne("").astype(int)
     df = df.sort_values(
         by=["datetime_local", "DateTime", "currency", "Currency", "event", "Event", "_has_detail"],
         ascending=[True, True, True, True, True, True, True],
         kind="mergesort",
     )
-    df = df.drop_duplicates(subset=["DateTime", "Currency", "Event"], keep="last")
-    df = df.sort_values(by=["datetime_local", "DateTime", "currency", "event"], ascending=True, kind="mergesort")
+    df = df.drop_duplicates(subset=["_event_time_key", "Currency", "Event"], keep="last")
+    df = df.sort_values(by=["date", "datetime_local", "DateTime", "currency", "event"], ascending=True, kind="mergesort")
     return df[CSV_COLUMNS].reset_index(drop=True)
 
 
@@ -118,10 +131,20 @@ def merge_new_data(existing_df, new_df):
 
     def add_unique_key(df):
         df = df.copy()
-        df['unique_key'] = (
-            df["DateTime"].astype(str).str.strip() + "_" +
-            df["Currency"].astype(str).str.strip() + "_" +
-            df["Event"].astype(str).str.strip()
+        fallback_identity = (
+            df["date"].astype(str).str.strip()
+            + "|"
+            + df["time"].astype(str).str.strip()
+            + "|"
+            + df["source_time"].astype(str).str.strip()
+            + "|"
+            + df["source_datetime_raw"].astype(str).str.strip()
+        )
+        identity_time = df["DateTime"].where(df["DateTime"].ne(""), fallback_identity)
+        df["unique_key"] = (
+            identity_time.astype(str).str.strip() + "_"
+            + df["Currency"].astype(str).str.strip() + "_"
+            + df["Event"].astype(str).str.strip()
         )
         return df
 
