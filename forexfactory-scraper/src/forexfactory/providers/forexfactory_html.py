@@ -98,7 +98,6 @@ def parse_calendar_html(html: str, base_url: str, fallback_date: datetime, tznam
     parser.feed(html)
     events = []
     current_day = fallback_date
-    last_time = ""
     for row in parser.rows:
         row_class = row.get("_class", "")
         cells = row.get("_cells", {})
@@ -106,7 +105,6 @@ def parse_calendar_html(html: str, base_url: str, fallback_date: datetime, tznam
         if dateline:
             try:
                 current_day = datetime.fromtimestamp(int(dateline), tz=current_day.tzinfo)
-                last_time = ""
             except (TypeError, ValueError, OSError):
                 pass
         day_text = cells.get("date", "")
@@ -114,19 +112,20 @@ def parse_calendar_html(html: str, base_url: str, fallback_date: datetime, tznam
             parsed = _parse_day_text(day_text, current_day, tzname)
             if parsed is not None:
                 current_day = parsed
-                last_time = ""
         if "day-breaker" in row_class or "no-event" in row_class:
             continue
         currency = cells.get("currency", "")
         event = cells.get("event", "")
         if not currency or not event:
             continue
-        time_text = cells.get("time", "") or last_time
-        if cells.get("time"):
-            last_time = cells.get("time", "")
+        # Never copy the previous row's time into a blank cell. A missing time
+        # remains date-only until the source markup explicitly proves a shared
+        # row time; inheriting it blindly can assign a false release timestamp.
+        time_text = cells.get("time", "")
         events.append({
             "date": current_day.date().isoformat(),
             "time": time_text,
+            "source_time": time_text,
             "currency": currency,
             "impact": cells.get("impact", ""),
             "event": event,
