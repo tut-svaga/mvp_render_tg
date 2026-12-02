@@ -206,6 +206,41 @@ def main() -> int:
         args.output_dir / "series_value_coverage.csv", index=False, encoding="utf-8-sig"
     )
 
+    # Deterministic source-check candidates: up to three rows per year, with
+    # exact source times and as many reported values as possible.
+    dated_rows = df.loc[date_values.notna()].copy()
+    dated_rows["__year"] = date_values.loc[date_values.notna()].dt.year
+    dated_rows["__exact_time"] = dated_rows["time_quality"].isin(
+        ["EXPLICIT_SOURCE_TIME", "ROWSPAN_EXPLICIT_SOURCE_TIME"]
+    )
+    for field in VALUE_FIELDS:
+        dated_rows[f"__{field.lower()}_present"] = dated_rows[field].map(value_kind).ne("missing")
+    dated_rows["__value_count"] = sum(
+        dated_rows[f"__{field.lower()}_present"].astype(int) for field in VALUE_FIELDS
+    )
+    dated_rows = dated_rows.sort_values(
+        ["__year", "__exact_time", "__value_count", "currency", "event"],
+        ascending=[True, False, False, True, True],
+        kind="mergesort",
+    )
+    spot_check_columns = [
+        column for column in [
+            "date", "time", "datetime_local", "datetime_utc", "time_quality",
+            "source_time_origin", "currency", "impact", "event", "actual",
+            "forecast", "previous", "source_url", "detail_url",
+        ] if column in dated_rows.columns
+    ]
+    spot_checks = (
+        dated_rows.groupby("__year", group_keys=False, sort=True)
+        .head(3)[spot_check_columns]
+        if not dated_rows.empty else pd.DataFrame(columns=spot_check_columns)
+    )
+    spot_checks.to_csv(
+        args.output_dir / "source_spot_check_candidates.csv",
+        index=False,
+        encoding="utf-8-sig",
+    )
+
     key_time = local_text.where(local_text.ne(""), df["date"].astype(str) + "|" + df["time"].astype(str))
     duplicate_frame = pd.DataFrame(
         {
