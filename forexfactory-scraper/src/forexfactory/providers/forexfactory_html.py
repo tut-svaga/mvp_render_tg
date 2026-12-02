@@ -52,6 +52,12 @@ class _CalendarTableParser(HTMLParser):
             for name in ("time", "currency", "impact", "event", "actual", "forecast", "previous", "date"):
                 if f"calendar__{name}" in class_name:
                     self.current_cell = name
+                    if name == "time":
+                        self.current_row["_has_time_cell"] = True
+                        try:
+                            self.current_row["_time_rowspan"] = max(1, int(attrs_dict.get("rowspan", "1")))
+                        except (TypeError, ValueError):
+                            self.current_row["_time_rowspan"] = 1
                     break
         if tag == "span" and self.current_cell == "impact":
             title = attrs_dict.get("title")
@@ -98,9 +104,12 @@ def parse_calendar_html(html: str, base_url: str, fallback_date: datetime, tznam
     parser.feed(html)
     events = []
     current_day = fallback_date
+    last_time = ""
+    time_span_remaining = 0
     for row in parser.rows:
         row_class = row.get("_class", "")
         cells = row.get("_cells", {})
+        previous_day = current_day.date()
         dateline = row.get("_dateline")
         if dateline:
             try:
@@ -112,20 +121,46 @@ def parse_calendar_html(html: str, base_url: str, fallback_date: datetime, tznam
             parsed = _parse_day_text(day_text, current_day, tzname)
             if parsed is not None:
                 current_day = parsed
+        if current_day.date() != previous_day:
+            last_time = ""
+            time_span_remaining = 0
+
+        # A time can be shared only where the source HTML explicitly marks the
+        # time cell with rowspan. Count physical calendar rows, including
+        # non-economic/day-breaker rows, so that the span cannot leak forward.
+        has_time_cell = bool(row.get("_has_time_cell"))
+        if has_time_cell:
+            time_text = cells.get("time", "")
+            time_origin = "cell" if time_text else ""
+            rowspan = max(1, int(row.get("_time_rowspan", 1) or 1))
+            if time_text and rowspan > 1:
+                last_time = time_text
+                time_span_remaining = rowspan - 1
+            else:
+                last_time = ""
+                time_span_remaining = 0
+        elif time_span_remaining > 0:
+            time_text = last_time
+            time_origin = "rowspan" if time_text else ""
+            time_span_remaining -= 1
+            if time_span_remaining <= 0:
+                last_time = ""
+                time_span_remaining = 0
+        else:
+            time_text = ""
+            time_origin = ""
+
         if "day-breaker" in row_class or "no-event" in row_class:
             continue
         currency = cells.get("currency", "")
         event = cells.get("event", "")
         if not currency or not event:
             continue
-        # Never copy the previous row's time into a blank cell. A missing time
-        # remains date-only until the source markup explicitly proves a shared
-        # row time; inheriting it blindly can assign a false release timestamp.
-        time_text = cells.get("time", "")
         events.append({
             "date": current_day.date().isoformat(),
             "time": time_text,
             "source_time": time_text,
+            "source_time_origin": time_origin,
             "currency": currency,
             "impact": cells.get("impact", ""),
             "event": event,
@@ -186,5 +221,5 @@ class ForexFactoryHtmlProvider:
 
         return [
             event for event in events
-            if event.get("datetime_local") and start_date.date().isoformat() <= event["date"] <= end_date.date().isoformat()
+            if event.get("date") and start_date.date().isoformat() <= event["date"] <= end_date.date().isoformat()
         ]
