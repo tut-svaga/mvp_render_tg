@@ -24,6 +24,7 @@ NORMALIZED_COLUMNS = [
     "source_url",
     "detail_url",
     "source_time",
+    "source_time_origin",
     "source_datetime_raw",
     "time_quality",
 ]
@@ -122,13 +123,20 @@ def normalize_event(raw: dict, tzname: str, default_source: str = "") -> dict:
     # source_time must come from the original calendar cell. A previously
     # normalized time column alone is not proof that the source showed a time.
     source_time = clean(raw.get("source_time"))
+    source_time_origin = clean(raw.get("source_time_origin"))
     if not source_time and not raw_datetime:
         source_time = clean(raw.get("time") or raw.get("Time"))
 
     has_source_clock = bool(source_time and _has_explicit_clock(source_time))
     has_raw_clock = bool(raw_datetime and _has_explicit_clock(raw_datetime))
     if has_source_clock:
-        time_quality = "EXPLICIT_SOURCE_TIME"
+        time_quality = (
+            "ROWSPAN_EXPLICIT_SOURCE_TIME"
+            if source_time_origin == "rowspan"
+            else "EXPLICIT_SOURCE_TIME"
+        )
+        if not source_time_origin:
+            source_time_origin = "cell"
     elif source_time:
         time_quality = "NON_CLOCK_LABEL"
     elif has_raw_clock and _clock_is_sentinel(raw_datetime):
@@ -189,6 +197,7 @@ def normalize_event(raw: dict, tzname: str, default_source: str = "") -> dict:
         "source_url": source_url,
         "detail_url": detail_url,
         "source_time": source_time,
+        "source_time_origin": source_time_origin,
         "source_datetime_raw": raw_datetime,
         "time_quality": time_quality,
     }
