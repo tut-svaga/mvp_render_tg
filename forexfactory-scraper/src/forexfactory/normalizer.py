@@ -146,6 +146,8 @@ def normalize_event(raw: dict, tzname: str, default_source: str = "") -> dict:
         date_value=raw_date,
         time_value=source_time if has_source_clock else None,
     ) if has_source_clock else None
+    if has_source_clock and dt is None:
+        time_quality = "INVALID_SOURCE_TIME"
 
     parsed_date = _parse_date(raw_date) or _parse_date(raw_datetime)
     date = dt.date().isoformat() if dt else (parsed_date.date().isoformat() if parsed_date else raw_date)
