@@ -134,3 +134,34 @@ def test_html_parser_does_not_reuse_previous_row_time():
     assert events[0]["datetime_local"]
     assert events[1]["time_quality"] == "DATE_ONLY"
     assert events[1]["datetime_local"] == ""
+
+
+def test_html_parser_inherits_time_only_for_explicit_rowspan():
+    html = """
+    <table class="calendar__table">
+      <tbody>
+        <tr class="calendar__row">
+          <td class="calendar__time" rowspan="2"><span>8:30am</span></td>
+          <td class="calendar__currency"><span>USD</span></td>
+          <td class="calendar__event"><span>Report A</span></td>
+        </tr>
+        <tr class="calendar__row">
+          <td class="calendar__currency"><span>USD</span></td>
+          <td class="calendar__event"><span>Report B</span></td>
+        </tr>
+      </tbody>
+    </table>
+    """
+    events = parse_calendar_html(
+        html,
+        "https://www.forexfactory.com/calendar",
+        datetime(2025, 1, 15),
+        TZ,
+    )
+
+    assert len(events) == 2
+    assert events[0]["source_time_origin"] == "cell"
+    assert events[0]["time_quality"] == "EXPLICIT_SOURCE_TIME"
+    assert events[1]["source_time_origin"] == "rowspan"
+    assert events[1]["time_quality"] == "ROWSPAN_EXPLICIT_SOURCE_TIME"
+    assert events[0]["datetime_local"] == events[1]["datetime_local"]
