@@ -54,8 +54,8 @@ def main() -> int:
 
     required = [
         "date", "time", "datetime_local", "datetime_utc", "currency", "event",
-        "actual", "forecast", "previous", "source_time", "source_datetime_raw",
-        "time_quality",
+        "actual", "forecast", "previous", "source_time", "source_time_origin",
+        "source_datetime_raw", "time_quality",
     ]
     missing_columns = [column for column in required if column not in df.columns]
     if missing_columns:
@@ -85,7 +85,7 @@ def main() -> int:
     local_parsed = pd.to_datetime(local_text.replace("", pd.NA), utc=True, errors="coerce")
     utc_parsed = pd.to_datetime(utc_text.replace("", pd.NA), utc=True, errors="coerce")
 
-    exact_mask = quality.eq("EXPLICIT_SOURCE_TIME")
+    exact_mask = quality.isin(["EXPLICIT_SOURCE_TIME", "ROWSPAN_EXPLICIT_SOURCE_TIME"])
     for index in df.index[exact_mask & (source_time.eq("") | local_text.eq("") | utc_text.eq(""))]:
         add_issue(issues, int(index) + 2, "EXPLICIT_TIME_MISSING_TIMESTAMP_FIELDS")
 
@@ -182,6 +182,10 @@ def main() -> int:
         "dates_outside_requested_range": int(date_outside.sum()),
         "time_quality_counts": {str(k): int(v) for k, v in quality_counts.items()},
         "exact_source_time_rows": int(exact_mask.sum()),
+        "time_origin_counts": {
+            str(k): int(v)
+            for k, v in df["source_time_origin"].fillna("").astype(str).replace("", "<EMPTY>").value_counts().items()
+        },
         "date_only_rows": int(quality.eq("DATE_ONLY").sum()),
         "sentinel_time_rows": int(quality.eq("SENTINEL_TIME").sum()),
         "invalid_source_time_rows": int(quality.eq("INVALID_SOURCE_TIME").sum()),
