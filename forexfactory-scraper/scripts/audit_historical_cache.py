@@ -136,6 +136,24 @@ def main() -> int:
     quality_counts = quality.replace("", "<EMPTY>").value_counts().to_dict()
     currency_counts = currencies.replace("", "<EMPTY>").value_counts().to_dict()
 
+    source_time_labels = df["source_time"].fillna("").astype(str).str.strip()
+    suspicious_time_tokens = {"000000", "0000", "00:00:00", "23:59:59", "235959"}
+    suspicious_time_mask = source_time_labels.str.lower().isin(suspicious_time_tokens)
+    for index in df.index[suspicious_time_mask]:
+        add_issue(
+            issues,
+            int(index) + 2,
+            "SUSPICIOUS_SENTINEL_TIME_LABEL",
+            str(df.at[index, "source_time"]),
+        )
+
+    midnight_mask = exact_mask & source_time_labels.str.lower().isin({"12:00am", "12:00:00am", "00:00", "00:00:00"})
+    end_of_day_mask = exact_mask & source_time_labels.str.lower().isin({"11:59pm", "11:59:00pm", "23:59", "23:59:00"})
+    for index in df.index[midnight_mask]:
+        add_issue(issues, int(index) + 2, "EXPLICIT_MIDNIGHT_NEEDS_SPOT_CHECK", str(df.at[index, "source_time"]))
+    for index in df.index[end_of_day_mask]:
+        add_issue(issues, int(index) + 2, "EXPLICIT_END_OF_DAY_NEEDS_SPOT_CHECK", str(df.at[index, "source_time"]))
+
     value_profiles = []
     value_summary = {}
     for field in VALUE_FIELDS:
@@ -152,6 +170,41 @@ def main() -> int:
         }
         for kind, count in counts.items():
             value_profiles.append({"field": field, "raw_format": kind, "rows": int(count)})
+
+    series_profiles = []
+    coverage_rows = []
+    if all(column in df.columns for column in ("currency", "event")):
+        series_group = df.assign(
+            __currency=currencies,
+            __event=events,
+        ).groupby(["__currency", "__event"], dropna=False, sort=True)
+        for (series_currency, series_event), group in series_group:
+            coverage = {
+                "currency": series_currency,
+                "event": series_event,
+                "rows": int(len(group)),
+            }
+            for field in VALUE_FIELDS:
+                kinds = group[field].map(value_kind)
+                coverage[f"{field.lower()}_present"] = int((kinds != "missing").sum())
+                coverage[f"{field.lower()}_missing"] = int((kinds == "missing").sum())
+                for kind, count in kinds.value_counts().items():
+                    series_profiles.append({
+                        "currency": series_currency,
+                        "event": series_event,
+                        "field": field,
+                        "raw_format": kind,
+                        "rows": int(count),
+                        "sample_raw_value": str(group.loc[kinds.eq(kind), field].iloc[0])[:80],
+                    })
+            coverage_rows.append(coverage)
+
+    pd.DataFrame(series_profiles).to_csv(
+        args.output_dir / "series_value_profiles.csv", index=False, encoding="utf-8-sig"
+    )
+    pd.DataFrame(coverage_rows).to_csv(
+        args.output_dir / "series_value_coverage.csv", index=False, encoding="utf-8-sig"
+    )
 
     key_time = local_text.where(local_text.ne(""), df["date"].astype(str) + "|" + df["time"].astype(str))
     duplicate_frame = pd.DataFrame(
@@ -188,6 +241,9 @@ def main() -> int:
         },
         "date_only_rows": int(quality.eq("DATE_ONLY").sum()),
         "sentinel_time_rows": int(quality.eq("SENTINEL_TIME").sum()),
+        "suspicious_sentinel_time_labels": int(suspicious_time_mask.sum()),
+        "explicit_midnight_times_needing_spot_check": int(midnight_mask.sum()),
+        "explicit_end_of_day_times_needing_spot_check": int(end_of_day_mask.sum()),
         "invalid_source_time_rows": int(quality.eq("INVALID_SOURCE_TIME").sum()),
         "rows_with_missing_or_unknown_currency": int(bad_currency.sum()),
         "currency_counts": {str(k): int(v) for k, v in currency_counts.items()},
