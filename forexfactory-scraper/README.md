@@ -158,19 +158,43 @@ python scripts/validate_cache.py \
 
 The report includes counts of canonical timestamps, in-range rows, duplicate groups, missing keys, provider sources, and legacy rows.
 
-## Local live-runner fallback in mvp_render_tg
+## Automatic local live-runner refresh
 
-The parent repository's `forexfactory-scraper/update.py` wrapper supports a browser-saved HTML fallback for environments where the public HTML request receives a security-verification page.
+When direct Python requests receive a Forex Factory security-verification page, use the visible browser collector instead of saving the page by hand.
 
-Save the already-open Forex Factory calendar page as HTML to:
+Install its optional dependency and browser once:
 
-```text
-mvp_render/data/forexfactory_calendar_saved.html
+```powershell
+py -3 -m pip install playwright
+py -3 -m playwright install firefox
 ```
 
-When this file exists, the wrapper uses the documented `saved-html` provider instead of making an HTTP request. Refresh and overwrite the file in the browser after new Actual values appear; the live runner will re-read it on its next update cycle. The CSV merge updates existing Actual, Forecast, and Previous values without deleting older cached rows.
+Run the collector from the `mvp_render_tg` repository root:
 
-This is a manual source-refresh fallback. It does not bypass the source's security checks or provide fully automatic browser collection.
+```powershell
+py -3 .\forexfactory-scraper\refresh_saved_calendar.py
+```
+
+By default it opens a separate, visible Firefox profile and writes a validated calendar snapshot to:
+
+```text
+..\mvp_retail\data\forexfactory_calendar_saved.htm
+```
+
+The page reloads every 30 seconds. The collector only replaces the file after it sees real Forex Factory calendar rows; failed loads or verification pages do not overwrite the last valid snapshot. The profile is persistent, so the browser session is retained between runs. If Forex Factory requests a human verification, complete it in the visible browser; the collector waits and does not attempt to bypass it.
+
+Keep this collector running alongside `stage_e_live_runner.py`. The existing `update.py` wrapper reads the refreshed HTML on each Stage E update cycle and merges new Actual/Forecast/Previous values into the CSV cache.
+
+Optional settings:
+
+```powershell
+py -3 .\forexfactory-scraper\refresh_saved_calendar.py `
+  --refresh-seconds 30 `
+  --timezone Europe/Chisinau `
+  --output "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\forexfactory_calendar_saved.htm"
+```
+
+This automates browser refresh and file saving, but it still depends on Forex Factory making the calendar available to a normal browser session. It does not bypass Cloudflare, CAPTCHA, or other access controls. The upstream source may also publish or revise Actual values after the scheduled release time.
 
 ## Troubleshooting
 
