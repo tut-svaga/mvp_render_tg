@@ -5,8 +5,8 @@ from pathlib import Path
 
 from .base import ProviderError
 from .forexfactory_html import parse_calendar_html
-from .http import calendar_rows_present
-from ..page_detection import detect_page_issue, normalize_text
+from .http import HttpResult, calendar_rows_present, classify_http_calendar
+from ..page_detection import normalize_text
 
 
 class SavedHtmlProvider:
@@ -20,7 +20,14 @@ class SavedHtmlProvider:
         if not self.input_path.exists():
             raise ProviderError("input_not_found", f"Saved HTML file does not exist: {self.input_path}")
         html = self.input_path.read_text(encoding="utf-8", errors="replace")
-        issue = detect_page_issue("", normalize_text(html), html)
+        result = HttpResult(
+            url=self.input_path.resolve().as_uri(),
+            status_code=200,
+            final_url=self.input_path.resolve().as_uri(),
+            content_type="text/html",
+            text=html,
+        )
+        issue = classify_http_calendar(result)
         if issue:
             raise ProviderError(issue, f"Saved HTML appears to be a {issue} page, not a ForexFactory calendar page.")
         if not calendar_rows_present(html):
