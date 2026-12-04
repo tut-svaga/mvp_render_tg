@@ -181,7 +181,7 @@ By default it opens a separate, visible Firefox profile and writes a validated c
 ..\mvp_retail\data\forexfactory_calendar_saved.htm
 ```
 
-The page reloads every 30 seconds. The collector only replaces the file after it sees real Forex Factory calendar rows; failed loads or verification pages do not overwrite the last valid snapshot. The profile is persistent, so the browser session is retained between runs. If Forex Factory requests a human verification, complete it in the visible browser; the collector waits and does not attempt to bypass it.
+The page reloads every 30 seconds after a successful calendar read. If no calendar rows are available (including a `Just a moment...` verification page), the collector retries the page every 90 seconds while preserving the last valid HTML. The collector only replaces the file after it sees real Forex Factory calendar rows; failed loads or verification pages do not overwrite the last valid snapshot. The profile is persistent, so the browser session is retained between runs. If Forex Factory requests a human verification, complete it in the visible browser; the collector continues checking and does not attempt to bypass it.
 
 Keep this collector running alongside `stage_e_live_runner.py`. The existing `update.py` wrapper reads the refreshed HTML on each Stage E update cycle and merges new Actual/Forecast/Previous values into the CSV cache.
 
