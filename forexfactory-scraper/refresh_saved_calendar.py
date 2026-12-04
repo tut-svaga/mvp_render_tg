@@ -14,7 +14,6 @@ import os
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 try:
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -42,7 +41,7 @@ DEFAULT_PROFILE = (
 
 
 def calendar_url(timezone_name: str) -> str:
-    local_now = datetime.now(ZoneInfo(timezone_name))
+    local_now = datetime.now().astimezone()
     # Forex Factory's weekly URL uses the Monday date of the displayed week.
     monday = local_now - timedelta(days=local_now.weekday())
     week = monday.strftime("%b%d.%Y").lower()
