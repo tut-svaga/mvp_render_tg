@@ -158,6 +158,20 @@ python scripts/validate_cache.py \
 
 The report includes counts of canonical timestamps, in-range rows, duplicate groups, missing keys, provider sources, and legacy rows.
 
+## Local live-runner fallback in mvp_render_tg
+
+The parent repository's `forexfactory-scraper/update.py` wrapper supports a browser-saved HTML fallback for environments where the public HTML request receives a security-verification page.
+
+Save the already-open Forex Factory calendar page as HTML to:
+
+```text
+mvp_render/data/forexfactory_calendar_saved.html
+```
+
+When this file exists, the wrapper uses the documented `saved-html` provider instead of making an HTTP request. Refresh and overwrite the file in the browser after new Actual values appear; the live runner will re-read it on its next update cycle. The CSV merge updates existing Actual, Forecast, and Previous values without deleting older cached rows.
+
+This is a manual source-refresh fallback. It does not bypass the source's security checks or provide fully automatic browser collection.
+
 ## Troubleshooting
 
 **Security verification / blocked page:** The scraper reports this condition instead of bypassing it. Use an already saved, legitimately accessible HTML page or try again when the source permits access.
