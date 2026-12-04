@@ -48,8 +48,13 @@ def calendar_url(timezone_name: str) -> str:
     return f"https://www.forexfactory.com/calendar?week={week}"
 
 
-def wait_for_calendar_rows(page, poll_seconds: float = 5.0) -> tuple[str, int]:
+def wait_for_calendar_rows(
+    page,
+    poll_seconds: float = 5.0,
+    retry_seconds: float = 90.0,
+) -> tuple[str, int]:
     last_notice = 0.0
+    last_reload = time.monotonic()
     while True:
         try:
             rows = page.locator("tr.calendar__row").count()
@@ -68,11 +73,27 @@ def wait_for_calendar_rows(page, poll_seconds: float = 5.0) -> tuple[str, int]:
                 pass
             LOG.warning(
                 "Calendar rows are not available yet (page title: %r). "
-                "If Forex Factory displays a verification prompt, complete it "
-                "in the visible browser; this script will not bypass it.",
+                "The last valid HTML is preserved. If a verification prompt "
+                "appears, complete it in the visible browser; this script "
+                "will not bypass it.",
                 title,
             )
             last_notice = now
+
+        # A challenge page can otherwise leave this process waiting forever.
+        # Retry periodically, while still allowing time for a human check.
+        if now - last_reload >= retry_seconds:
+            LOG.warning(
+                "No valid calendar after %.0f seconds; reloading the page. "
+                "The previous valid HTML will remain untouched.",
+                retry_seconds,
+            )
+            try:
+                page.reload(wait_until="domcontentloaded", timeout=90_000)
+            except Exception:
+                LOG.exception("Retry reload failed; will try again later.")
+            last_reload = time.monotonic()
+
         page.wait_for_timeout(int(poll_seconds * 1000))
 
 
@@ -94,13 +115,21 @@ def main() -> int:
         "--refresh-seconds",
         type=float,
         default=30.0,
-        help="Seconds between browser page reloads (default: 30).",
+        help="Seconds between successful calendar refreshes (default: 30).",
+    )
+    parser.add_argument(
+        "--retry-seconds",
+        type=float,
+        default=90.0,
+        help="Reload interval while the calendar is unavailable (default: 90).",
     )
     parser.add_argument("--browser", choices=("firefox", "chromium"), default="firefox")
     args = parser.parse_args()
 
     if args.refresh_seconds < 15:
         parser.error("--refresh-seconds must be at least 15 seconds.")
+    if args.retry_seconds < 30:
+        parser.error("--retry-seconds must be at least 30 seconds.")
 
     output = args.output.expanduser().resolve()
     profile_dir = args.profile_dir.expanduser().resolve()
@@ -127,7 +156,7 @@ def main() -> int:
             page.goto(url, wait_until="domcontentloaded", timeout=90_000)
 
             while True:
-                html, row_count = wait_for_calendar_rows(page)
+                html, row_count = wait_for_calendar_rows(page, retry_seconds=args.retry_seconds)
                 save_html_atomically(output, html)
                 LOG.info("Saved valid calendar HTML: %d calendar rows; %d bytes", row_count, len(html.encode("utf-8")))
 
